@@ -458,7 +458,11 @@ sealed class EventData : Event() {
         // The "time to eat" timer: when it was started and when it rings. Null when none runs, or from an older sender.
         // The watch draws the end in its BG graph and rings itself at that time.
         val eatReminderStartedAt: Long? = null,
-        val eatReminderEndsAt: Long? = null
+        val eatReminderEndsAt: Long? = null,
+        // The basal rate of currentBasal split in two, so a watch face can style the number and the unit apart:
+        // "0.05" + "U/h" for an absolute rate, "120" + "%" for a percent temp basal. Empty from an older sender
+        val basalRateValue: String = "",
+        val basalRateUnit: String = ""
     ) : EventData(), EventDataSet
 
     @Serializable
