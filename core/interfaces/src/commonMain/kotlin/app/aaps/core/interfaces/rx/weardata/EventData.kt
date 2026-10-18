@@ -480,7 +480,11 @@ sealed class EventData : Event() {
         // The most the pump can measure (a patch pump, as a pod: 50 U), so the watch measures its reservoir bar
         // against it; -1 = not known (not a patch pump, or an older sender). Above it, reservoir is that limit and
         // reservoirString reads "50+ U" as on the phone.
-        val reservoirRangeMax: Double = -1.0
+        val reservoirRangeMax: Double = -1.0,
+        // The basal rate of currentBasal split in two, so a watch face can style the number and the unit apart:
+        // "0.05" + "U/h" for an absolute rate, "120" + "%" for a percent temp basal. Empty from an older sender
+        val basalRateValue: String = "",
+        val basalRateUnit: String = ""
     ) : EventData(), EventDataSet
 
     @Serializable
