@@ -17,6 +17,7 @@ import app.aaps.wear.complications.CwfImageComplication
 import app.aaps.wear.complications.cwf.CwfComplicationUpdater.Companion.COALESCE_MS
 import app.aaps.wear.complications.cwf.CwfComplicationUpdater.Companion.DEMAND_TIMEOUT_MS
 import app.aaps.wear.complications.cwf.CwfComplicationUpdater.Companion.FACE_DEDUPE_MS
+import app.aaps.wear.data.ComplicationData
 import app.aaps.wear.data.ComplicationDataRepository
 import app.aaps.wear.events.EventWearPreferenceChange
 import dev.zacsweers.metro.AppScope
@@ -29,7 +30,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
@@ -114,20 +114,6 @@ class CwfComplicationUpdater(
          * them was measured producing ten renders in two seconds.
          */
         private const val COALESCE_MS = 1_000L
-
-        /**
-         * The quiet gap asked of a data change, longer than [COALESCE_MS].
-         *
-         * The phone writes four times per sync - status, glucose, graph and treatments - and the
-         * writes land about a second apart, which is just far enough apart to clear a one second
-         * gap one after another. Measured: 13 refreshes in under 3 minutes, each redrawing both
-         * halves, for data that arrives roughly once a minute.
-         *
-         * Waiting a few seconds collapses a sync into a single refresh. The delay costs nothing
-         * visible: glucose arrives every 5 minutes, so a picture that appears a few seconds later
-         * is still the same picture.
-         */
-        private const val DATA_COALESCE_MS = 5_000L
 
         /**
          * How often the debounce above is checked.
@@ -592,18 +578,25 @@ class CwfComplicationUpdater(
                 requestRefresh("preference changed", COALESCE_MS)
             }
 
-        // New data from the phone, or a newly sent watch face. drop(1) skips the value the flow
+        // New data from the phone, or a newly sent watch face. The first value is the one the flow
         // replays on subscription, which is not a change and would refresh for nothing at startup.
-        // drop(1) skips the value the flow replays on subscription, which is not a change and would
-        // refresh for nothing at startup. The timestamp is dropped from the comparison because every
-        // write stamps it with the current time, so two otherwise identical writes never compare
-        // equal - it is only removed from the *comparison*, the render reloads the real data itself.
+        // The timestamp is dropped from the comparison because every write stamps it with the
+        // current time, so two otherwise identical writes never compare equal - it is only removed
+        // from the *comparison*, the render reloads the real data itself. A new glucose value is
+        // drawn after a much shorter wait than the rest of a sync - see CwfDataQuiet.
         scope.launch {
+            var previous: ComplicationData? = null
             complicationDataRepository.complicationData
                 .map { it.copy(lastUpdateTimestamp = 0L) }
                 .distinctUntilChanged()
-                .drop(1)
-                .collect { requestRefresh("data changed", DATA_COALESCE_MS) }
+                .collect { data ->
+                    val before = previous
+                    previous = data
+                    if (before != null) {
+                        val quietMs = CwfDataQuiet.after(before, data)
+                        requestRefresh(if (quietMs == CwfDataQuiet.NEW_GLUCOSE_MS) "new glucose" else "data changed", quietMs)
+                    }
+                }
         }
         scope.launch {
             while (true) {
