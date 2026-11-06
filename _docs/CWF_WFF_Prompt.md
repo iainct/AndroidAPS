@@ -352,13 +352,16 @@ design altogether, which removes a good deal of code. Both are live until there 
 Verified end to end:
 
 ```
-phone   EventAutosensCalculationFinished (≈ one per reading, 5 min)
+phone   EventBucketedDataCreated (≈ 0.7 s after a reading arrives)
+      → dataHandlerMobile.sendCurrentBg() → the current reading alone, ahead of:
+        EventAutosensCalculationFinished (≈ one per reading, 5 min)
       → dataHandlerMobile.resendData() → EventMobileToWear
       → DataLayerListenerServiceMobile.sendMessage(rxPath, …)
 
 watch   the system starts DataLayerListenerServiceWear   ← this is what thaws our process
       → rxBus → DataHandlerWear → writes the repository
-      → the updater sees the flow change → refresh after DATA_COALESCE_MS (5 s)
+      → the updater sees the flow change → refresh after CwfDataQuiet: 0.5 s for a new glucose
+        value, 5 s for the rest of a sync
 ```
 
 **The content of the message is irrelevant.** What wakes us is the system starting our listener
