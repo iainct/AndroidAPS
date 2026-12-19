@@ -306,9 +306,12 @@ abstract class RileyLinkCommunicationManager<T : RLMessage>(
      * alert threshold; [app.aaps.pump.common.hw.rileylink.ble.RileyLinkBLE.selfHealAfterPumpSilence]
      * applies the back-off, so this may safely be called on every failed connection attempt.
      *
+     * Called from a failed pump wake-up, and from the pump plugin's retry after a failed tune-up (then no wake-up
+     * runs, so without that call this would never be reached).
+     *
      * @return true if a re-init was started, so the caller can skip weaker remedies this round
      */
-    protected fun maybeSelfHealAfterPumpSilence(): Boolean {
+    fun maybeSelfHealAfterPumpSilence(): Boolean {
         val lastGood = preferences.get(RileyLinkLongKey.LastGoodDeviceCommunicationTime)
         // 0 means we have never reached the pump (fresh install, cleared data): there is no outage
         // to measure and the address/serial may not even be configured yet.
