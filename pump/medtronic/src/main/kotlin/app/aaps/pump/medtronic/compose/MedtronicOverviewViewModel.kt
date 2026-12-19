@@ -373,10 +373,9 @@ class MedtronicOverviewViewModel(
                     _events.tryEmit(MedtronicOverviewEvent.ShowSnackbar(rh.gs(RileyLinkR.string.rileylink_config_reset)))
                 }
             ),
-            PumpAction(
+            ScreenAction(
                 label = rh.gs(R.string.medtronic_custom_action_test_self_heal),
                 icon = Icons.Filled.HealthAndSafety,
-                category = ActionCategory.MANAGEMENT,
                 // Diagnostic only: a real pump-silence wedge is rare, so this is the only practical
                 // way to verify the recovery works. Hidden from release builds.
                 visible = config.isEngineeringMode() || config.isDev(),
