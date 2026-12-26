@@ -1254,6 +1254,31 @@ class DataHandlerMobile(
     private fun sendQuickWizardListToWear() =
         sendToWear(EventData.QuickWizard(ArrayList(quickWizard.list().filter { e -> e.forDevice(QuickWizardEntry.DEVICE_WATCH) }.map { e -> e.toWear() })))
 
+    /** Reading time of the last value [sendCurrentBg] sent, so the same reading is not sent twice. */
+    @Volatile private var lastCurrentBgSent = 0L
+
+    /**
+     * Sends only the current reading, as soon as it is in the bucketed data.
+     *
+     * [resendData] sends everything, but only after the calculation has finished, often after the loop
+     * too, and after `RESEND_DEBOUNCE`: 3 to 4.5 seconds after AAPS received the reading, measured on
+     * a phone. The bucketed data is ready about 0.7 seconds after the reading arrives, and the
+     * calculation writes it into the live store first, so the value, delta and arrow read here are
+     * already those of the new reading. The full resend follows as before and sends the same reading
+     * again with everything else.
+     *
+     * The bucketed data event also comes from the history browser, which works on a store of its own.
+     * The live store has not changed then, so the reading is the one already sent and is skipped.
+     */
+    fun sendCurrentBg(from: String) {
+        if (!config.appInitialized) return
+        val glucose = glucoseForWatch(iobCobCalculator.ads.bgReadings.firstOrNull(), iobCobCalculator.ads.lastBg()) ?: return
+        if (glucose.timestamp == lastCurrentBgSent) return
+        lastCurrentBgSent = glucose.timestamp
+        aapsLogger.debug(LTag.WEAR, "Sending current BG to wear from $from")
+        sendToWear(getSingleBG(glucose))
+    }
+
     suspend fun resendData(from: String) {
         aapsLogger.debug(LTag.WEAR, "Sending data to wear from $from")
         // Wear can request a resend before MainApp's init scope has populated pluginStore.plugins
@@ -1263,8 +1288,9 @@ class DataHandlerMobile(
             aapsLogger.debug(LTag.WEAR, "Skipping resendData — app not yet initialized")
             return
         }
-        // SingleBg
-        iobCobCalculator.ads.lastBg()?.let { sendToWear(getSingleBG(it)) }
+        // SingleBg: at the newest reading's own time, not the bucket's grid time, and with the reading's
+        // own value when the bucket is not that reading - see glucoseForWatch()
+        glucoseForWatch(iobCobCalculator.ads.bgReadings.firstOrNull(), iobCobCalculator.ads.lastBg())?.let { sendToWear(getSingleBG(it)) }
         // Preferences
         sendToWear(
             EventData.Preferences(
