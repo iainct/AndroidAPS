@@ -21,9 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: medtronic-self-heal, sha: de02eedda134035347c1c0e36e136f6521522cca }
-          - { name: watch-glucose-sooner, sha: f18d00f1802d9107efa41c561824efca058f1984 }
-          - { name: large-seconds-watchface, sha: 22e6fa698b49caa15faab92e7ab024478265e695 }
+          - { name: large-seconds-watchface, sha: 71e099f940c18d3c10ef932e8de253a3ce89f657 }
     steps:
       - uses: actions/checkout@v5
         with:
