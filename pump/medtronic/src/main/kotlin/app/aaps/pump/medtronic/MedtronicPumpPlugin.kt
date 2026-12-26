@@ -379,13 +379,25 @@ class MedtronicPumpPlugin(
      * The queue calls this about once a second while it waits, so a tune-up starts only when the failure and the
      * last tune-up started here are both older than [RETUNE_INTERVAL_MS]. A pump that is really away costs one scan
      * per [RETUNE_INTERVAL_MS].
+     *
+     * Self-heal: a tune-up only scans the frequencies. When the RileyLink radio is stuck, the scan fails on every
+     * channel, and only a re-init of the RileyLink (a new GATT client, then RFSpy init and pump connect) brings the
+     * pump back. So once the pump has been silent for the "pump unreachable" threshold, this slot does the re-init
+     * instead of the tune-up; the re-init tunes as part of it. `RileyLinkBLE.selfHealAfterPumpSilence` allows at most
+     * one re-init per threshold, and plain tune-ups still run in between. Before this hook the re-init was only
+     * reached from a pump wake-up, and after a failed tune-up there is none, so it never ran.
      */
     override fun connect(reason: String) {
         if (!isServiceSet || rileyLinkServiceData.rileyLinkServiceState != RileyLinkServiceState.PumpConnectorError) return
         val now = System.currentTimeMillis()
         if (now - rileyLinkServiceData.lastServiceStateChange < RETUNE_INTERVAL_MS || now - lastRetuneStart < RETUNE_INTERVAL_MS) return
-        aapsLogger.info(LTag.PUMP, "Tune-up failed (${rileyLinkServiceData.rileyLinkError}), tuning again. Reason: $reason")
+        // Set for the re-init too: it runs on other threads and the state can still be the old one for a while.
         lastRetuneStart = now
+        if (rileyLinkMedtronicService?.deviceCommunicationManager?.maybeSelfHealAfterPumpSilence() == true) {
+            aapsLogger.info(LTag.PUMP, "Tune-up failed (${rileyLinkServiceData.rileyLinkError}), pump silent too long, RileyLink re-init instead of tune-up. Reason: $reason")
+            return
+        }
+        aapsLogger.info(LTag.PUMP, "Tune-up failed (${rileyLinkServiceData.rileyLinkError}), tuning again. Reason: $reason")
         serviceTaskExecutor.startTask(wakeAndTuneTaskProvider())
     }
 

@@ -14,8 +14,10 @@ import app.aaps.pump.common.hw.rileylink.service.tasks.ResetRileyLinkConfigurati
 import app.aaps.pump.common.hw.rileylink.service.tasks.ServiceTaskExecutor
 import app.aaps.pump.common.hw.rileylink.service.tasks.WakeAndTuneTask
 import app.aaps.pump.common.sync.PumpSyncStorage
+import app.aaps.pump.medtronic.comm.MedtronicCommunicationManager
 import app.aaps.pump.medtronic.data.MedtronicHistoryData
 import app.aaps.pump.medtronic.driver.MedtronicPumpStatus
+import app.aaps.pump.medtronic.service.RileyLinkMedtronicService
 import app.aaps.pump.medtronic.util.MedtronicUtil
 import app.aaps.shared.tests.TestBaseWithProfile
 import com.google.common.truth.Truth.assertThat
@@ -114,6 +116,65 @@ class MedtronicRetuneUTest : TestBaseWithProfile() {
         plugin.connect("test")
 
         verify(serviceTaskExecutor, never()).startTask(any())
+    }
+
+    /**
+     * Self-heal: a stuck RileyLink radio fails the scan on every channel, and only a re-init brings the pump back.
+     * After a failed tune-up no pump wake-up runs, so the retry here is the only place that can start the re-init.
+     */
+    @Test
+    fun `connect does the RileyLink re-init instead of a tune-up when the pump was silent too long`() {
+        val manager = withCommunicationManager(selfHealStarts = true)
+        stateSince(RileyLinkServiceState.PumpConnectorError, minutesAgo = 11)
+
+        plugin.connect("test")
+
+        verify(manager).maybeSelfHealAfterPumpSilence()
+        verify(serviceTaskExecutor, never()).startTask(any())
+    }
+
+    @Test
+    fun `connect tunes again when the re-init is not due yet`() {
+        val manager = withCommunicationManager(selfHealStarts = false)
+        stateSince(RileyLinkServiceState.PumpConnectorError, minutesAgo = 11)
+
+        plugin.connect("test")
+
+        verify(manager).maybeSelfHealAfterPumpSilence()
+        verify(serviceTaskExecutor).startTask(any())
+    }
+
+    /** The re-init runs on other threads, so the state stays the error state for a while; it must not start twice. */
+    @Test
+    fun `connect called again and again after a re-init starts nothing more`() {
+        val manager = withCommunicationManager(selfHealStarts = true)
+        stateSince(RileyLinkServiceState.PumpConnectorError, minutesAgo = 11)
+
+        repeat(5) { plugin.connect("test") }
+
+        verify(manager, times(1)).maybeSelfHealAfterPumpSilence()
+        verify(serviceTaskExecutor, never()).startTask(any())
+    }
+
+    @Test
+    fun `connect does not ask for a re-init within 10 minutes of the failure`() {
+        val manager = withCommunicationManager(selfHealStarts = true)
+        stateSince(RileyLinkServiceState.PumpConnectorError, minutesAgo = 5)
+
+        plugin.connect("test")
+
+        verify(manager, never()).maybeSelfHealAfterPumpSilence()
+    }
+
+    /** Puts a bound service in place whose communication manager answers the self-heal check with [selfHealStarts]. */
+    private fun withCommunicationManager(selfHealStarts: Boolean): MedtronicCommunicationManager {
+        val manager = mock<MedtronicCommunicationManager>()
+        whenever(manager.maybeSelfHealAfterPumpSilence()).thenReturn(selfHealStarts)
+        val service = mock<RileyLinkMedtronicService>()
+        whenever(service.deviceCommunicationManager).thenReturn(manager)
+        // Private, set when the service binds.
+        MedtronicPumpPlugin::class.java.getDeclaredField("rileyLinkMedtronicService").apply { isAccessible = true }.set(plugin, service)
+        return manager
     }
 
     /** Sets [state] as the service would, and moves the time of the change [minutesAgo] into the past. */
