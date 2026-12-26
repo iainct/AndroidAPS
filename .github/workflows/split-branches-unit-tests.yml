@@ -21,7 +21,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: large-seconds-watchface, sha: 71e099f940c18d3c10ef932e8de253a3ce89f657 }
+          # Only what did not pass yet. The pump fix modules stopped on "Too Many Requests" from Maven Central.
+          - name: medtronic-self-heal
+            sha: de02eedda134035347c1c0e36e136f6521522cca
+            tasks: >-
+              :pump:medtronic:testDebugUnitTest :wear:testFullDebugUnitTest :pump:carelevo:testDebugUnitTest :pump:diaconn:testDebugUnitTest :pump:eopatch:testDebugUnitTest :pump:equil:testDebugUnitTest :pump:insight:testDebugUnitTest :pump:medtrum:testDebugUnitTest :pump:dana:danars:testDebugUnitTest :appshell:testAndroidHostTest :implementation:testAndroidHostTest :ui:testAndroidHostTest :core:graph:testAndroidHostTest :core:ui:testAndroidHostTest :plugins:aps:testAndroidHostTest :plugins:calibration:testAndroidHostTest :plugins:automation:testAndroidHostTest :plugins:configuration:testAndroidHostTest :plugins:constraints:testAndroidHostTest :plugins:source:testAndroidHostTest :plugins:sync:testAndroidHostTest
+          - name: large-seconds-watchface
+            sha: dd7d232f688a72d7be147fe8f64b20642281c704
+            tasks: ':plugins:sync:testAndroidHostTest'
     steps:
       - uses: actions/checkout@v5
         with:
@@ -37,13 +44,35 @@ jobs:
         run: |
           mkdir -p ~/.gradle
           printf '%s\n' 'org.gradle.jvmargs=-Xmx3g -XX:+UseParallelGC -Xss4m' 'org.gradle.workers.max=3' 'kotlin.daemon.jvm.options=-Xmx4g' > ~/.gradle/gradle.properties
-      - name: Run the unit suite
+      # A download that Maven Central refuses with 429 is tried again, a failed test is not
+      - name: Run the tests
+        env:
+          TASKS: ${{ matrix.tasks }}
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew --console=plain --no-daemon --continue \
-            testFullDebugUnitTest testDebugUnitTest jvmTest testAndroidHostTest :desktop:shell:test \
-            2>&1 | tee unit-tests.log
+          for i in 1 2 3; do
+            if ./gradlew --console=plain --no-daemon --continue $TASKS 2>&1 | tee unit-tests.log; then exit 0; fi
+            grep -q 'status code 429' unit-tests.log || exit 1
+            echo "Maven Central refused downloads, attempt $i"; sleep 120
+          done
+          exit 1
+      - name: Test counts
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, collections, xml.etree.ElementTree as E
+          c = collections.defaultdict(lambda: [0, 0, 0])
+          for f in glob.glob('**/build/test-results/**/*.xml', recursive=True):
+              r = E.parse(f).getroot(); m = c[f.split('/build/')[0]]
+              m[0] += int(r.get('tests')); m[1] += int(r.get('failures')) + int(r.get('errors')); m[2] += int(r.get('skipped'))
+              for t in r.iter('testcase'):
+                  bad = t.find('failure') is not None or t.find('error') is not None
+                  if bad or any(k in r.get('name') for k in ('MedtronicRetune', 'CurrentBg', 'WatchGlucose')):
+                      print('COUNT', 'FAIL' if bad else 'ok', r.get('name').split('.')[-1], '|', t.get('name'))
+          for k, v in sorted(c.items()):
+              print('COUNT', k, 'tests=%d failed=%d skipped=%d' % tuple(v))
+          PY
       - name: Keep the test reports
         if: always()
         uses: actions/upload-artifact@v4
