@@ -1,0 +1,57 @@
+name: Unit tests of the split branches (temporary)
+
+# Fork only, never for upstream. Runs upstream's unit suite once on each split branch, by commit.
+# The commits are parents of this branch, so they can be checked out before the branches are pushed.
+on:
+  push:
+    branches:
+      - claude/project-thread-4f01e1
+    paths:
+      - .github/workflows/split-branches-unit-tests.yml
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: medtronic-self-heal, sha: de02eedda134035347c1c0e36e136f6521522cca }
+          - { name: watch-glucose-sooner, sha: f18d00f1802d9107efa41c561824efca058f1984 }
+          - { name: large-seconds-watchface, sha: 22e6fa698b49caa15faab92e7ab024478265e695 }
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.sha }}
+      - name: Load jdk version
+        run: echo "JAVA_VERSION=$(jq -r '.default' .github/jdk-map.json)" >> $GITHUB_ENV
+      - uses: actions/setup-java@v5
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+      # Same sizes as upstream's unit-tests.yml
+      - name: Size the JVMs for a hosted runner
+        run: |
+          mkdir -p ~/.gradle
+          printf '%s\n' 'org.gradle.jvmargs=-Xmx3g -XX:+UseParallelGC -Xss4m' 'org.gradle.workers.max=3' 'kotlin.daemon.jvm.options=-Xmx4g' > ~/.gradle/gradle.properties
+      - name: Run the unit suite
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew --console=plain --no-daemon --continue \
+            testFullDebugUnitTest testDebugUnitTest jvmTest testAndroidHostTest :desktop:shell:test \
+            2>&1 | tee unit-tests.log
+      - name: Keep the test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-tests-${{ matrix.name }}
+          path: |
+            **/build/test-results/**/*.xml
+            unit-tests.log
+          retention-days: 14
