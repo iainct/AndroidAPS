@@ -40,6 +40,8 @@ class WatchfaceViewAdapter(
     val tempTarget = cU?.tempTarget
     val reservoir = cU?.reservoir
     val basalRate = ds?.basalRate ?: cU?.basalRate
+    val basalRateValue = cU?.basalRateValue
+    val basalRateUnit = cU?.basalRateUnit
     val bgi = ds?.bgi ?: cU?.bgi
     val cob1 = ds?.cob1 ?: cU?.cob1
     val cob2 = ds?.cob2 ?: cU?.cob2
@@ -88,6 +90,8 @@ class WatchfaceViewAdapter(
 
     val time = cU?.time
     val second = cU?.second
+    val secondRing = cU?.secondRing
+    val readingPie = cU?.readingPie
     val minute = ds?.minute ?: cU?.minute
     val hour = ds?.hour ?: cU?.hour
     val day = ds?.day ?: cU?.day
